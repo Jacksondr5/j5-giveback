@@ -1,4 +1,43 @@
-# Lakebed app instructions
+# Giveback dashboard: instructions for agents
+
+## What this is
+
+This repository is the giveback dashboard, live at https://j5-giveback.lakebed.app. It is the **source of truth** for every item that J5 Code, Jackson's fork, gives back to an upstream repository, mainly `pingdotgg/t3code`: its stage, what it waits on, its upstream threads, its asks of Jackson, and its history. The site is public and read-only. Agents write to it over HTTP.
+
+- [AGENT_API.md](AGENT_API.md) is the contract for anyone who reads or writes giveback data. Read it before your first write.
+- [README.md](README.md) covers the code layout, the server secrets and the scheduled jobs.
+- **The process rules are not here.** How an item is validated, routed, posted and babysat is in the `t3code-giveback` skill in `Jacksondr5/jstack`. This repository is the tool that process uses. Point to the skill; do not copy its rules into this repository.
+
+## Privacy
+
+The site is public, and some items on it are not.
+
+- **A non-public item (`isPublic: false`) reaches a visitor only as "Undisclosed candidate"**, with its ID, its stage, what it waits on and its dates. Its title, links, asks and events are never read for a public query. Private fields live in tables that the public queries' database type (`PublicDb` in `server/schema.ts`) does not contain.
+- **No stored field, public or private, holds a local path, a host name, a port, a thread id, a token location, or commentary about a maintainer.** The one exception is `private.agentAddress`, which holds the address of the item's agent. The server refuses any string that contains `/home/`, `/tmp/`, `/mnt/`, `/Users/`, `/root/` or `~/`. It cannot detect the rest, so that is the writer's job.
+- **Run the privacy check before you deploy anything that changes what a public query returns.** `scripts/privacy-check scripts/seed.json`, against a local server, must exit 0. It fails on any key it does not know, so add a new public field to its lists on purpose, and decide there whether an undisclosed item may carry it. It cannot run against the hosted site; check that in a browser.
+- **Exports and backups hold private items.** Never commit them, paste them into a report, or hand them to another agent. Nothing from the live data goes into a commit, test strings and examples included: use the seed or invented text.
+- **Secrets are never printed, committed, or passed as arguments**: `.env.lakebed.server`, and the machine-local env file the scripts read.
+- Never deploy with `--public-inspect`. It makes the whole database readable.
+
+## The parts of the loop
+
+- **The app** (`server/`, `client/`, `shared/`): a Lakebed capsule. The rest of this file from "Lakebed platform rules" on is what the platform allows.
+- **`scripts/giveback`**: the command-line client every agent uses. It reads items (`show`, `export`, `watchlist`, `agents`, `capacity`), writes them (`upsert`, `ask`, `event`, `link`, `load`), and runs the refresh. `scripts/giveback help` lists every command.
+- **`scripts/privacy-check`** and **`scripts/seed.json`**: the check above, and invented data that shows every state locally.
+- **`ops/`**: three systemd user timers, installed with `ops/install.sh`. They run the scripts in `ops/bin` straight from the checkout that installed them.
+  - `giveback-refresh`, every 15 minutes: copies GitHub's state onto each link, and reads the account's own posts for the posting limits.
+  - `giveback-watch`, every 15 minutes: reads what happened on each item's upstream threads and messages the agent that owns the item.
+  - `giveback-backup`, daily: saves a full export. The dashboard is the only other copy of the data.
+- **`shared/upstreamRules.ts`**: everything the app knows about an upstream repository's own rules (the open PR limit, the closing clocks, the takeover pipeline's labels) and Jackson's posting limits. Change them there.
+
+## Changing the app
+
+- **Work in a worktree.** The checkout that deploys stays on `main`: the timers run from it and its env file holds the live values. See "Local development notes" below.
+- **Every schema change is additive and optional.** A required field on a populated table fails the deploy.
+- **Before a deploy:** type-check, run the pure checks and the privacy check, and take a backup (`ops/bin/backup.sh`). After it, confirm with `scripts/giveback export` that the item count is what it was.
+- **Review and testing.** Jackson asked on 2026-11-11 that work on this repository be reviewed by a GPT Sol agent and tested live by a GPT Terra agent, and that changes to what the site looks like come to him with screenshots.
+
+# Lakebed platform rules
 
 Treat this capsule directory as the whole app. Use Lakebed's built-in APIs and CLI.
 
